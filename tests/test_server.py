@@ -4,6 +4,8 @@ import asyncio
 import json
 from unittest.mock import AsyncMock
 
+import pytest
+
 from umami_mcp import rag, server, web
 from umami_mcp.dates import to_unix_millis
 
@@ -98,14 +100,14 @@ async def test_get_event_data_lists_properties_or_breaks_one_down(monkeypatch):
 
     listed = await server.get_event_data("w1", "2024-01-01", "2024-01-31")
     assert json.loads(listed) == [{"eventName": "e", "propertyName": "p"}]
-    fake.get_event_data_properties.assert_awaited_once_with("w1", start, end)
+    fake.get_event_data_properties.assert_awaited_once_with("w1", start, end, {})
 
     values = await server.get_event_data(
         "w1", "2024-01-01", "2024-01-31", "feature-opened", "feature"
     )
     assert json.loads(values) == [{"value": "gst", "total": 7}]
     fake.get_event_data_values.assert_awaited_once_with(
-        "w1", start, end, "feature-opened", "feature"
+        "w1", start, end, "feature-opened", "feature", {}
     )
 
     # Half a breakdown is a question that cannot be asked; say so, call nothing.
@@ -131,3 +133,31 @@ def test_create_dashboard_prompt_includes_arguments():
     assert "My Site" in text
     assert "2024-01-01" in text
     assert "get_websites" in text
+
+
+async def test_field_filters_reach_stats_and_reports(monkeypatch):
+    fake = AsyncMock()
+    fake.get_website_stats.return_value = {}
+    fake.run_report.return_value = []
+    monkeypatch.setattr(server, "_client", fake)
+
+    await server.get_website_stats(
+        "w1", "2024-01-01", "2024-01-31", exclude_bounce=True, filters={"country": "CA"}
+    )
+    assert fake.get_website_stats.await_args.kwargs["filters"] == {
+        "country": "CA",
+        "excludeBounce": "true",
+    }
+
+    await server.run_report(
+        "w1", "utm", "2024-01-01", "2024-01-31", hostname="a.ca", filters={"path": "re.^/blog/"}
+    )
+    assert fake.run_report.await_args.args[3] == {"path": "re.^/blog/", "hostname": "a.ca"}
+
+
+async def test_an_unknown_filter_field_is_refused_not_ignored(monkeypatch):
+    fake = AsyncMock()
+    monkeypatch.setattr(server, "_client", fake)
+    with pytest.raises(ValueError, match="contry"):
+        await server.get_website_stats("w1", "2024-01-01", "2024-01-31", filters={"contry": "CA"})
+    fake.get_website_stats.assert_not_awaited()

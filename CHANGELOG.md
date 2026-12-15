@@ -1,5 +1,19 @@
 # Changelog
 
+## 0.5.0
+
+### Added
+- **`filters` on stats, metrics, the pageview series, event data and
+  `run_report`.** Any dashboard field (country, device, path, referrer, utm...),
+  with Umami's operator prefixes, so a figure can leave out bot countries or read
+  one section of a site without saving a segment first. An unknown field is an
+  error, because Umami ignores one and returns the unfiltered figure.
+
+### Fixed
+- **The documented operators.** `s.` and `ns.` were described as "starts with";
+  Umami means "is set" and answers 500 for them on 3.1.0. A prefix is
+  `re.^/blog/`.
+
 ## 0.4.0
 
 ### Added

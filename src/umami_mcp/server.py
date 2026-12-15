@@ -46,6 +46,12 @@ ReportType = Literal[
 ]
 SegmentType = Literal["segment", "cohort"]
 
+FILTER_FIELDS = frozenset({
+    "path", "referrer", "title", "query", "os", "browser", "device", "country",
+    "region", "city", "hostname", "language", "event", "tag",
+    "utmSource", "utmMedium", "utmCampaign", "utmContent", "utmTerm",
+})
+
 _client: UmamiClient | None = None
 
 
@@ -62,11 +68,21 @@ def _json(payload: Any) -> str:
 
 
 def _filters(
-    segment_id: str | None = None, exclude_bounce: bool = False
+    segment_id: str | None = None,
+    exclude_bounce: bool = False,
+    filters: dict[str, str] | None = None,
 ) -> dict[str, str]:
-    """The dashboard's own filter params: a saved segment, and the "Exclude bounce"
-    checkbox (drop visits with a single pageview, the 0-second visits)."""
-    out: dict[str, str] = {}
+    """The dashboard's own filter params: field filters, a saved segment, and the
+    "Exclude bounce" checkbox (drop visits with a single pageview, the 0-second
+    visits). An unknown field is refused, because Umami ignores one silently and
+    the unfiltered figure would read as a filtered one."""
+    unknown = sorted(set(filters or {}) - FILTER_FIELDS)
+    if unknown:
+        raise ValueError(
+            f"Unknown filter field(s): {', '.join(unknown)}. "
+            f"Use: {', '.join(sorted(FILTER_FIELDS))}."
+        )
+    out: dict[str, str] = dict(filters or {})
     segment_id = _normalize_event(segment_id)
     if segment_id:
         out["segment"] = segment_id
@@ -108,6 +124,7 @@ async def get_website_stats(
     hostname: str | None = None,
     segment_id: str | None = None,
     exclude_bounce: bool = False,
+    filters: dict[str, str] | None = None,
 ) -> str:
     """Get overview metrics for a website over a date range.
 
@@ -123,13 +140,17 @@ async def get_website_stats(
         segment_id: Optional saved segment to apply (from list_segments).
         exclude_bounce: Drop visits with a single pageview (0-second visits),
             the dashboard's "Exclude bounce" checkbox.
+        filters: Optional field filters, ANDed, e.g. ``{"country": "CA",
+            "path": "re.^/blog/"}``. Fields as on save_segment. A value may carry
+            an operator prefix: eq. (the default), neq., c. (contains), dnc.
+            (does not contain), re. (regular expression), nre.
     """
     data = await _get_client().get_website_stats(
         website_id,
         to_unix_millis(start_at),
         to_unix_millis(end_at, end_of_day=True),
         hostname=_normalize_event(hostname),
-        filters=_filters(segment_id, exclude_bounce),
+        filters=_filters(segment_id, exclude_bounce, filters),
     )
     return _json(data)
 
@@ -143,6 +164,7 @@ async def get_website_metrics(
     hostname: str | None = None,
     segment_id: str | None = None,
     exclude_bounce: bool = False,
+    filters: dict[str, str] | None = None,
 ) -> str:
     """Get a breakdown of visitors by a dimension over a date range.
 
@@ -162,6 +184,10 @@ async def get_website_metrics(
         segment_id: Optional saved segment to apply (from list_segments).
         exclude_bounce: Drop visits with a single pageview (0-second visits),
             the dashboard's "Exclude bounce" checkbox.
+        filters: Optional field filters, ANDed, e.g. ``{"country": "CA",
+            "path": "re.^/blog/"}``. Fields as on save_segment. A value may carry
+            an operator prefix: eq. (the default), neq., c. (contains), dnc.
+            (does not contain), re. (regular expression), nre.
     """
     data = await _get_client().get_website_metrics(
         website_id,
@@ -169,7 +195,7 @@ async def get_website_metrics(
         to_unix_millis(end_at, end_of_day=True),
         type,
         hostname=_normalize_event(hostname),
-        filters=_filters(segment_id, exclude_bounce),
+        filters=_filters(segment_id, exclude_bounce, filters),
     )
     return _json(data)
 
@@ -181,6 +207,7 @@ async def get_event_data(
     end_at: str,
     event_name: str | None = None,
     property_name: str | None = None,
+    filters: dict[str, str] | None = None,
 ) -> str:
     """Get the custom data events carried: which properties, and their values.
 
@@ -195,16 +222,24 @@ async def get_event_data(
         end_at: Range end (UTC).
         event_name: Optional event to break down; requires property_name.
         property_name: Optional property of that event to break down.
+        filters: Optional field filters, ANDed, e.g. ``{"country": "CA",
+            "path": "re.^/blog/"}``. Fields as on save_segment. A value may carry
+            an operator prefix: eq. (the default), neq., c. (contains), dnc.
+            (does not contain), re. (regular expression), nre.
     """
     client = _get_client()
     start, end = to_unix_millis(start_at), to_unix_millis(end_at, end_of_day=True)
     event_name, property_name = _normalize_event(event_name), _normalize_event(property_name)
     if event_name and property_name:
-        data = await client.get_event_data_values(website_id, start, end, event_name, property_name)
+        data = await client.get_event_data_values(
+            website_id, start, end, event_name, property_name, _filters(filters=filters)
+        )
     elif event_name or property_name:
         return "Pass both event_name and property_name, or neither to list them."
     else:
-        data = await client.get_event_data_properties(website_id, start, end)
+        data = await client.get_event_data_properties(
+            website_id, start, end, _filters(filters=filters)
+        )
     return _json(data)
 
 
@@ -215,6 +250,7 @@ async def get_pageview_series(
     end_at: str,
     unit: TimeUnit,
     timezone: str = "UTC",
+    filters: dict[str, str] | None = None,
 ) -> str:
     """Get a pageviews-and-sessions time series, bucketed by hour, day, or month.
 
@@ -227,6 +263,10 @@ async def get_pageview_series(
         end_at: Range end (UTC).
         unit: Bucket size: hour, day, or month.
         timezone: IANA timezone for bucketing, e.g. 'UTC' or 'Europe/London'.
+        filters: Optional field filters, ANDed, e.g. ``{"country": "CA",
+            "path": "re.^/blog/"}``. Fields as on save_segment. A value may carry
+            an operator prefix: eq. (the default), neq., c. (contains), dnc.
+            (does not contain), re. (regular expression), nre.
     """
     data = await _get_client().get_pageview_series(
         website_id,
@@ -234,6 +274,7 @@ async def get_pageview_series(
         to_unix_millis(end_at, end_of_day=True),
         unit,
         timezone,
+        _filters(filters=filters),
     )
     return _json(data)
 
@@ -310,6 +351,7 @@ async def run_report(
     hostname: str | None = None,
     segment_id: str | None = None,
     exclude_bounce: bool = False,
+    filters: dict[str, str] | None = None,
 ) -> str:
     """Compute a report over a date range without saving it.
 
@@ -335,15 +377,19 @@ async def run_report(
         hostname: Optional: count only this hostname.
         segment_id: Optional saved segment to apply.
         exclude_bounce: Drop single-pageview (0-second) visits.
+        filters: Optional field filters, ANDed, e.g. ``{"country": "CA",
+            "path": "re.^/blog/"}``. Fields as on save_segment. A value may carry
+            an operator prefix: eq. (the default), neq., c. (contains), dnc.
+            (does not contain), re. (regular expression), nre.
     """
     params = dict(parameters or {})
     params["startDate"] = _iso(to_unix_millis(start_at))
     params["endDate"] = _iso(to_unix_millis(end_at, end_of_day=True))
-    filters = _filters(segment_id, exclude_bounce)
+    applied = _filters(segment_id, exclude_bounce, filters)
     hostname = _normalize_event(hostname)
     if hostname:
-        filters["hostname"] = hostname
-    return _json(await _get_client().run_report(website_id, type, params, filters))
+        applied["hostname"] = hostname
+    return _json(await _get_client().run_report(website_id, type, params, applied))
 
 
 @mcp.tool()
@@ -423,7 +469,7 @@ async def save_segment(
     Fields: path, referrer, title, query, os, browser, device, country, region,
     city, hostname, language, event, tag, utmSource, utmMedium, utmCampaign,
     utmContent, utmTerm. Operators: eq, neq, c (contains), dnc (does not
-    contain), s (starts with), ns, re, nre.
+    contain), re (regular expression; ``^/blog/`` for a prefix), nre.
 
     Args:
         website_id: The website id (from get_websites).

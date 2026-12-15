@@ -185,21 +185,32 @@ class UmamiClient:
         )
 
     async def get_event_data_properties(
-        self, website_id: str, start_at: int, end_at: int
+        self,
+        website_id: str,
+        start_at: int,
+        end_at: int,
+        filters: dict[str, str] | None = None,
     ) -> Any:
         """Every (event, property) pair that carried custom data, with counts."""
         return await self._get(
             f"/api/websites/{website_id}/event-data/properties",
-            {"startAt": start_at, "endAt": end_at},
+            {**(filters or {}), "startAt": start_at, "endAt": end_at},
         )
 
     async def get_event_data_values(
-        self, website_id: str, start_at: int, end_at: int, event_name: str, property_name: str
+        self,
+        website_id: str,
+        start_at: int,
+        end_at: int,
+        event_name: str,
+        property_name: str,
+        filters: dict[str, str] | None = None,
     ) -> Any:
         """The values one event's property took, with counts."""
         return await self._get(
             f"/api/websites/{website_id}/event-data/values",
             {
+                **(filters or {}),
                 "startAt": start_at,
                 "endAt": end_at,
                 "event": event_name,
@@ -208,11 +219,23 @@ class UmamiClient:
         )
 
     async def get_pageview_series(
-        self, website_id: str, start_at: int, end_at: int, unit: str, timezone: str
+        self,
+        website_id: str,
+        start_at: int,
+        end_at: int,
+        unit: str,
+        timezone: str,
+        filters: dict[str, str] | None = None,
     ) -> Any:
         return await self._get(
             f"/api/websites/{website_id}/pageviews",
-            {"startAt": start_at, "endAt": end_at, "unit": unit, "timezone": timezone},
+            {
+                **(filters or {}),
+                "startAt": start_at,
+                "endAt": end_at,
+                "unit": unit,
+                "timezone": timezone,
+            },
         )
 
     async def get_active_visitors(self, website_id: str) -> Any:

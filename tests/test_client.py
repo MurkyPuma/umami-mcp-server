@@ -310,3 +310,21 @@ async def test_stats_filters_reach_query_params():
     client = make_client(handler, api_key="k")
     await client.get_website_stats("w1", 0, 1, filters={"excludeBounce": "true", "segment": "s"})
     assert seen["excludeBounce"] == "true" and seen["segment"] == "s"
+
+
+async def test_series_and_event_data_take_field_filters():
+    seen = []
+
+    def handler(request: httpx.Request) -> httpx.Response:
+        seen.append(dict(request.url.params))
+        return httpx.Response(200, json=[])
+
+    client = make_client(handler, api_key="k")
+    f = {"country": "CA"}
+    await client.get_pageview_series("w1", 0, 1, "day", "UTC", f)
+    await client.get_event_data_properties("w1", 0, 1, f)
+    await client.get_event_data_values("w1", 0, 1, "tab", "name", f)
+    assert [p["country"] for p in seen] == ["CA", "CA", "CA"]
+    # The event asked for survives a filter that names another.
+    await client.get_event_data_values("w1", 0, 1, "tab", "name", {"event": "x"})
+    assert seen[-1]["event"] == "tab"
